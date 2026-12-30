@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Voice Clone</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232563eb'/%3E%3Ctext x='32' y='44' font-family='Arial,sans-serif' font-size='36' font-weight='700' fill='white' text-anchor='middle'%3EV%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/style.css?v=4" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="head">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">V</div>
+        <div>
+          <h1>Voice Clone</h1>
+          <p>Burmese voice cloning with VoxCPM2 · runs locally</p>
+        </div>
+      </div>
+      <div id="model-pill" class="pill loading">Loading model…</div>
+    </header>
+
+    <main class="grid">
+      <section class="panel voices">
+        <div class="panel-head">
+          <h2>Voices</h2>
+          <button id="refresh" class="icon-btn" title="Refresh list" aria-label="Refresh voice list">⟳</button>
+        </div>
+        <ul id="voice-list" class="voice-list"></ul>
+        <p id="voices-empty" class="empty hidden">No voices yet. Record one below.</p>
+
+        <details id="add-voice" class="add">
+          <summary>Add a voice</summary>
+          <div class="add-body">
+            <div class="rec-row">
+              <button id="rec-btn" class="btn" type="button">● Record</button>
+              <span id="rec-time" class="muted">0s</span>
+              <button id="upload-btn" class="btn ghost" type="button">Upload</button>
+              <input id="file-input" type="file" accept="audio/*" hidden />
+            </div>
+            <audio id="preview" class="player" controls hidden></audio>
+            <label class="field">
+              <span>Name</span>
+              <input id="voice-name" type="text" placeholder="my-voice" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Transcript <em>exact words — recommended for best cloning</em></span>
+              <textarea id="voice-transcript" rows="2" placeholder="မြန်မာစာ အတိအကျ"></textarea>
+            </label>
+            <button id="save-voice" class="btn primary" type="button">Save voice</button>
+            <p id="add-status" class="status-line"></p>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel main">
+        <label class="field grow">
+          <span>Script</span>
+          <textarea id="text" rows="7" placeholder="မင်္ဂလာပါ ခင်ဗျာ။ ..."></textarea>
+        </label>
+        <div class="field-foot">
+          <span id="char-count">0 characters</span>
+          <span>Long text is split at sentence endings automatically</span>
+        </div>
+
+        <details id="options" class="options" open>
+          <summary>
+            <span class="options-title">Voice options</span>
+            <span class="badge">optional</span>
+            <span class="options-hint">defaults work great — change only what you need</span>
+          </summary>
+          <div class="options-body">
+            <div class="option">
+              <div class="option-head">
+                <label for="speed">Speed</label>
+                <output id="speed-val" class="option-value" for="speed">1.0×</output>
+              </div>
+              <input id="speed" class="range" type="range" min="0.5" max="2" step="0.05" value="1" />
+              <div class="range-scale"><span>0.5× slower</span><span>1× normal</span><span>2× faster</span></div>
+              <p class="option-help">Tempo only — the voice keeps its pitch.</p>
+            </div>
+
+            <div class="option">
+              <div class="option-head">
+                <label for="pause">Pause between sentences</label>
+                <output id="pause-val" class="option-value" for="pause">0.20 s</output>
+              </div>
+              <input id="pause" class="range" type="range" min="0" max="2" step="0.05" value="0.2" />
+              <div class="range-scale"><span>0 s</span><span>0.2 s default</span><span>2 s</span></div>
+              <p class="option-help">Silence inserted where long text is split into chunks.</p>
+            </div>
+
+            <div class="option wide">
+              <div class="option-head">
+                <label for="emotion">Emotion / style</label>
+                <button id="emotion-clear" class="link-btn" type="button">Clear</button>
+              </div>
+              <input id="emotion" type="text" maxlength="200" autocomplete="off" spellcheck="false"
+                     placeholder="e.g. calm, warm and gentle — leave empty for natural delivery" />
+              <div class="chips" id="emotion-chips" role="group" aria-label="Style presets">
+                <button type="button" class="chip" data-value="cheerful, warm and happy tone">😊 Happy</button>
+                <button type="button" class="chip" data-value="calm, soft and gentle tone">😌 Calm</button>
+                <button type="button" class="chip" data-value="sad and emotional, speaking slowly">😢 Sad</button>
+                <button type="button" class="chip" data-value="excited and energetic, speaking a bit faster">🤩 Excited</button>
+                <button type="button" class="chip" data-value="serious and confident, news-anchor tone">😐 Serious</button>
+                <button type="button" class="chip" data-value="whispering softly">🤫 Whisper</button>
+              </div>
+              <p class="option-help">
+                Optional hint for VoxCPM2. When set, it uses control mode (reference-only cloning, transcript not used);
+                leave empty for hi-fi cloning.
+              </p>
+            </div>
+
+            <details class="advanced wide">
+              <summary>Advanced settings</summary>
+              <div class="advanced-grid">
+                <div class="option">
+                  <div class="option-head">
+                    <label for="cfg">CFG guidance</label>
+                    <output id="cfg-val" class="option-value" for="cfg">2.0</output>
+                  </div>
+                  <input id="cfg" class="range" type="range" min="1" max="3" step="0.1" value="2" />
+                  <div class="range-scale"><span>1.0</span><span>2.0</span><span>3.0</span></div>
+                  <p class="option-help">Lower if output sounds noisy; higher to follow the text more closely.</p>
+                </div>
+                <div class="option">
+                  <div class="option-head">
+                    <label for="steps">Diffusion steps</label>
+                    <output id="steps-val" class="option-value" for="steps">10</output>
+                  </div>
+                  <input id="steps" class="range" type="range" min="4" max="30" step="1" value="10" />
+                  <div class="range-scale"><span>4 fast</span><span>10</span><span>30 best</span></div>
+                  <p class="option-help">More steps can improve quality but take longer.</p>
+                </div>
+                <div class="option">
+                  <div class="option-head">
+                    <label for="seed">Seed</label>
+                  </div>
+                  <input id="seed" type="number" inputmode="numeric" step="1" placeholder="Random (leave empty)" autocomplete="off" />
+                  <p class="option-help">Set a number to reproduce the same take again.</p>
+                </div>
+              </div>
+            </details>
+
+            <div class="options-foot wide">
+              <button id="reset-options" class="link-btn" type="button">↺ Reset to defaults</button>
+            </div>
+          </div>
+        </details>
+
+        <div class="gen-row">
+          <button id="generate" class="btn primary lg" type="button" disabled>
+            <span class="btn-spinner" aria-hidden="true"></span>
+            <span id="generate-text">Generate speech</span>
+          </button>
+          <span id="gen-status" class="status-line"></span>
+        </div>
+
+        <div id="progress-card" class="progress-card hidden" role="status" aria-live="polite">
+          <div class="progress-head">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="progress-text" class="progress-text">Starting…</span>
+            <span id="progress-percent" class="progress-percent">0%</span>
+          </div>
+          <div id="progress-track" class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="progress-bar" class="progress-fill"></div>
+          </div>
+          <div class="progress-sub">
+            <span id="progress-detail"></span>
+            <span id="progress-time"></span>
+          </div>
+        </div>
+
+        <div id="result" class="result hidden">
+          <div class="result-head">
+            <h3>Generated audio</h3>
+            <span id="result-meta" class="result-meta"></span>
+          </div>
+          <div class="player-card">
+            <button id="play-btn" class="play-btn" type="button" aria-label="Play" title="Play / Pause">
+              <svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L9.53 4.65A1 1 0 0 0 8 5.5z"/></svg>
+              <svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>
+            </button>
+            <div class="player-main">
+              <input id="seek" class="range seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek" />
+              <div class="player-times">
+                <span id="cur-time">0:00</span>
+                <span id="dur-time">0:00</span>
+              </div>
+            </div>
+            <a id="download" class="btn ghost download-btn" download>Download WAV</a>
+          </div>
+          <audio id="out-audio" preload="auto"></audio>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">VoxCPM2 · Apache-2.0 · everything stays on this computer</footer>
+  </div>
+
+  <dialog id="modal" class="modal" aria-labelledby="modal-title" aria-describedby="modal-message">
+    <div class="modal-body">
+      <div id="modal-icon" class="modal-icon" aria-hidden="true">!</div>
+      <h3 id="modal-title" class="modal-title"></h3>
+      <p id="modal-message" class="modal-message"></p>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn ghost" type="button">Cancel</button>
+        <button id="modal-ok" class="btn primary" type="button">OK</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js?v=4"></script>
+</body>
+</html>

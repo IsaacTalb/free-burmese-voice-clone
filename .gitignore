@@ -1,0 +1,44 @@
+# ---------------------------------------------------------------------------
+# free-burmese-voice-clone — files that must NOT be committed
+# ---------------------------------------------------------------------------
+
+# Python caches / build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local virtual environment & portable tools (created by setup.bat / uv)
+.venv/
+venv/
+tools/
+
+# Model weights (~5 GB) — download on each machine with: python download_model.py
+models/*
+!models/.gitkeep
+
+# Private voice data — real recordings + transcripts. Never commit these.
+voices/*
+!voices/.gitkeep
+reference/
+
+# Generated audio (clone-*.wav, uploads, temp speed files)
+output/*
+!output/.gitkeep
+
+# Logs, setup notes and scratch files (machine-specific)
+logs/*
+!logs/.gitkeep
+setup-complete.txt
+smoke-text.txt
+
+# Secrets / local config
+.env
+.env.*
+
+# Editors & OS junk
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
