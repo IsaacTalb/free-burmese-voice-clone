@@ -47,7 +47,6 @@ _gpu_lock = threading.Lock()
 
 TEXT_MAX = 10000
 CONTROL_MAX = 200
-CHUNK_SECONDS_PER_CHAR = 0.065  # rough VoxCPM2 speed, only used for the progress bar
 JOB_KEEP_SECONDS = 3600
 JOB_MAX = 200
 
@@ -318,24 +317,10 @@ def start_generation(payload: dict) -> dict:
 
 
 def _run_generate_job(job_id: str, spec: dict) -> None:
-    from audio_utils import audio_duration, change_speed
-    from text_utils import build_control_text
-    import numpy as np
-    import soundfile as sf
-    import torch
+    from engine import synthesize
 
     t0 = time.time()
     opts = spec["opts"]
-    chunks = spec["chunks"]
-    n = len(chunks)
-    voice = spec["voice"]
-    wav_path = spec["wav_path"]
-    transcript = spec["transcript"]
-    control = opts["control"]
-    # VoxCPM2 control instructions (emotion / style) only work in reference-only
-    # cloning, not together with prompt_text (hi-fi continuation).
-    use_prompt = bool(transcript) and not control
-    mode = "control" if control else ("hifi" if use_prompt else "reference")
     out: Path | None = None
 
     try:
@@ -348,107 +333,39 @@ def _run_generate_job(job_id: str, spec: dict) -> None:
             _update_job(job_id, state="running", phase="waiting", message="Waiting for the previous generation to finish…")
             _gpu_lock.acquire()
         try:
-            sr = int(model.tts_model.sample_rate)
-            wavs: list[np.ndarray] = []
-            with torch.inference_mode():
-                if opts["seed"] is not None:
-                    torch.manual_seed(opts["seed"])
-                for i, chunk in enumerate(chunks):
-                    est = max(0.8, len(chunk) * CHUNK_SECONDS_PER_CHAR)
-                    limit = max(8.0, len(chunk) * 0.35)  # runaway guard (~6x typical duration)
-                    kwargs = dict(
-                        text=build_control_text(control, chunk),
-                        cfg_value=opts["cfg_value"],
-                        inference_timesteps=opts["inference_timesteps"],
-                        retry_badcase=False,  # not supported while streaming; we retry below
-                    )
-                    if use_prompt:
-                        kwargs.update(
-                            prompt_wav_path=wav_path,
-                            prompt_text=transcript,
-                            reference_wav_path=wav_path,
-                        )
-                    else:
-                        kwargs.update(reference_wav_path=wav_path)
-
-                    parts: list[np.ndarray] = []
-                    got = 0.0
-                    for attempt in range(3):
-                        parts = []
-                        got = 0.0
-                        aborted = False
-                        _update_job(
-                            job_id,
-                            state="running",
-                            phase="generating",
-                            chunk=i + 1,
-                            chunk_audio=0.0,
-                            percent=round(97.0 * i / n, 1),
-                            message=(f"Generating chunk {i + 1} of {n}…" if attempt == 0 else f"Retrying chunk {i + 1} of {n}…"),
-                        )
-                        stream = model.generate_streaming(**kwargs)
-                        try:
-                            for piece in stream:
-                                arr = np.asarray(piece, dtype=np.float32).reshape(-1)
-                                if arr.size == 0:
-                                    continue
-                                parts.append(arr)
-                                got += arr.size / sr
-                                if got > limit:
-                                    aborted = True
-                                    break
-                                _update_job(
-                                    job_id,
-                                    chunks_done=i,
-                                    chunk=i + 1,
-                                    chunk_audio=round(got, 2),
-                                    percent=round(97.0 * (i + min(0.96, got / est)) / n, 1),
-                                )
-                        finally:
-                            stream.close()
-                        if not aborted:
-                            break
-                    wav = np.concatenate(parts) if parts else np.zeros(int(sr * 0.2), dtype=np.float32)
-                    wavs.append(wav.astype(np.float32))
-                    _update_job(job_id, chunks_done=i + 1, chunk=i + 1, chunk_audio=round(got, 2), percent=round(97.0 * (i + 1) / n, 1))
+            OUTPUT.mkdir(parents=True, exist_ok=True)
+            filename = f"clone-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}.wav"
+            out = OUTPUT / filename
+            info = synthesize(
+                model,
+                spec["chunks"],
+                voice_wav=spec["wav_path"],
+                out_path=out,
+                transcript=spec["transcript"],
+                control=opts["control"],
+                cfg_value=opts["cfg_value"],
+                inference_timesteps=opts["inference_timesteps"],
+                seed=opts["seed"],
+                pause=opts["pause"],
+                speed=opts["speed"],
+                progress=lambda fields: _update_job(job_id, **fields),
+            )
         finally:
             _gpu_lock.release()
-
-        _update_job(job_id, phase="post", message="Assembling audio…", percent=98.0)
-        pause = np.zeros(int(sr * opts["pause"]), dtype=np.float32) if opts["pause"] > 0 else None
-        pieces: list[np.ndarray] = []
-        for i, w in enumerate(wavs):
-            if i and pause is not None:
-                pieces.append(pause)
-            pieces.append(w)
-        audio = np.concatenate(pieces)
-
-        OUTPUT.mkdir(parents=True, exist_ok=True)
-        filename = f"clone-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}.wav"
-        out = OUTPUT / filename
-        sf.write(str(out), audio, sr, subtype="PCM_16")
-
-        if abs(opts["speed"] - 1.0) > 1e-6:
-            _update_job(job_id, phase="post", message="Adjusting speed…", percent=98.8)
-            tmp = change_speed(out, speed=opts["speed"], dest=OUTPUT / f".speed-{uuid.uuid4().hex}.wav")
-            try:
-                tmp.replace(out)
-            finally:
-                tmp.unlink(missing_ok=True)
 
         result = {
             "url": f"/api/audio/{filename}",
             "filename": filename,
-            "duration": round(audio_duration(out), 2),
+            "duration": info["duration"],
             "elapsed": round(time.time() - t0, 1),
-            "chunks": n,
-            "mode": mode,
-            "voice": voice,
-            "sample_rate": sr,
+            "chunks": info["chunks"],
+            "mode": info["mode"],
+            "voice": spec["voice"],
+            "sample_rate": info["sample_rate"],
             "options": {
                 "speed": opts["speed"],
                 "pause": opts["pause"],
-                "control": control,
+                "control": opts["control"],
                 "cfg_value": opts["cfg_value"],
                 "inference_timesteps": opts["inference_timesteps"],
                 "seed": opts["seed"],

@@ -1,45 +1,124 @@
-# Free Burmese Voice Clone — VoxCPM2 (local)
+# Free Burmese Voice Clone — VoxCPM2 (local CLI)
 
-Local voice-cloning web app for **Burmese**, built on **VoxCPM2** (2B, OpenBMB): zero-shot voice cloning from a few seconds of audio, 48 kHz output, running entirely on your own NVIDIA GPU.
+Local **Burmese voice-cloning CLI for narration and video-editing workflows**, built on **VoxCPM2** (2B, OpenBMB): clone a voice from a few seconds of audio and save 48 kHz WAV clips into tidy project folders. Runs entirely on your own NVIDIA GPU. The original local web UI is still included if you want it, but the CLI is the main workflow.
 
 - Model: https://huggingface.co/openbmb/VoxCPM2
 - Engine: https://github.com/OpenBMB/VoxCPM
 
-> **Status:** this stage is **for local usage only** — a single-user app on `http://127.0.0.1:7860` with no login.
-> A public web-app version (Cloudflare frontend + GPU backend) is planned; see [Roadmap](#roadmap).
+> **Status:** local single-user tool. Not a hosted public service.
 
-<img src="docs/preview.png" width="420" alt="Voice Clone web UI" align="right">
+## Quick start
 
-A small, dependency-free **local web server + minimalist HTML/CSS/JS UI** — no Gradio, no build step, no framework.
+```powershell
+# list saved voices (saved in voices\<name>.wav + .txt)
+.\clone.bat --list-voices
 
-## Features
+# single take -> output\<voice>\2026-12-31_141530.wav
+.\clone.bat "မင်္ဂလာပါ ခင်ဗျာ" --voice my-voice
 
-- **Cloning from a few seconds of audio** — record in the browser or upload a file; voices are saved locally.
-- **Burmese UI flow** with automatic chunking of long text (sentence-aware, ≤ 90 chars per chunk).
-- **Optional generation controls** (leave them untouched to keep the defaults):
-  - Speed 0.5×–2× (pitch preserved, ffmpeg `atempo`)
-  - Pause between sentences 0–2 s
-  - Emotion / style hint + presets (VoxCPM2 control instruction)
-  - Advanced: CFG guidance, diffusion steps, seed
-- **Live progress** — generation runs as a background job; the UI shows chunk, percent and elapsed time streamed from the model.
-- **Custom audio player** — centered play/pause button, seek bar, current/total time, download.
-- **Voice previews** with play/pause toggle, **centered dialog** for errors and delete confirmation (no browser pop-ups).
-- **Light / dark theme**, responsive layout, no external assets.
+# named take in a project folder -> output\ep1\hook.wav
+.\clone.bat "မင်္ဂလာပါ ခင်ဗျာ" --voice my-voice -p ep1 -n hook
 
-<br clear="right">
+# batch: one WAV per clip -> output\ep1\01-hook.wav, 02-body.wav, ...
+.\clone.bat -s script.txt --voice my-voice -p ep1
 
-## Requirements
+# preview paths and chunk counts without loading the model
+.\clone.bat -s script.txt --voice my-voice -p ep1 --dry-run
+```
+
+`clone.bat` is just a wrapper around `.\.venv\Scripts\python.exe clone.py`. Using the venv Python directly works the same way:
+
+```powershell
+.\.venv\Scripts\python.exe clone.py "မင်္ဂလာပါ ခင်ဗျာ" --voice my-voice -p ep1 -n hook
+```
+
+The model loads once per CLI run (~10–40 s) and is reused for every clip in a batch.
+
+## Output layout
+
+By default everything goes under `output\` (change the base with `--out-dir`):
+
+```
+output\
+  ep1\                              project folder (--project ep1)
+    01-hook.wav                     batch clips, numbered in script order
+    02-body.wav
+    03-body.wav
+    manifest.json                   voice, options, text and timing of every clip
+  my-voice\                         single takes without --project
+    2026-12-31_141530.wav           unnamed take (timestamp)
+    hook.wav                        named take (--name hook)
+  take1.wav                         explicit path (--out take1.wav)
+```
+
+- File names are sanitized for Windows; non-ASCII (including Burmese) is allowed.
+- Existing files are **never silently overwritten**: the CLI stops and tells you which files exist. Pass `--overwrite` to replace them. In batch mode, `--overwrite` also removes WAVs from the previous run of that project that are no longer in the script (read from `manifest.json`).
+- Batch labels become file names: `[hook]` → `01-hook.wav`. Without a label → `01.wav`, `02.wav`, … Duplicate labels get `-2`, `-3`, … automatically.
+
+### Script file format
+
+`-s script.txt` — UTF-8 text, **one non-empty line = one clip**:
+
+```text
+# comments start with '#'
+[hook]
+မင်္ဂလာပါ ခင်ဗျာ။ ဒီနေ့ ကျွန်တော်တို့ စကားပြောကြမယ်။
+
+[body]
+ဒုတိယအပိုင်း စာသား။
+
+[body]
+တတိယအပိုင်း စာသား။
+```
+
+- `[label]` names the next clip (applied as the file-name suffix).
+- Long clips are split internally at sentence boundaries (≤ `--max-chars`, default 90) and joined with `--pause` silence; each line still produces one WAV.
+- `manifest.json` in the project folder records the script name, voice, mode, options, each clip's text, duration and elapsed time — handy for aligning clips in a video editor.
+
+## CLI options
+
+| Option | Meaning |
+|---|---|
+| `"text"` | Single clip text. If omitted, text is read from stdin (pipe-friendly). |
+| `-t, --text-file FILE` | Read the whole file as one clip. |
+| `-s, --script FILE` | Batch mode: one clip per line (`[label]` names the next clip). |
+| `-p, --project NAME` | Project folder: `<out-dir>\<NAME>\`. |
+| `-n, --name NAME` | File name for a single clip (without `.wav`). |
+| `-o, --out PATH` | Explicit output `.wav` path (single clip only; cannot be combined with `-p` / `-n`). |
+| `--out-dir DIR` | Base output folder (default `<project>\output`). |
+| `--overwrite` | Replace existing files instead of stopping. |
+| `--dry-run` | Print planned paths, text length and chunk counts; do not load the model. |
+| `--voice NAME` | Saved voice name (defaults to the only saved voice if there is just one), **or** a path to any audio file: `--voice C:\path\rec.wav`. |
+| `--ref-audio FILE` | Explicit reference audio path (same as `--voice <path>`). |
+| `--ref-text "..."` | Transcript for the reference audio (overrides `<name>.txt`). |
+| `--reference-only` | Ignore the transcript (reference-only cloning). |
+| `--list-voices` | List saved voices with duration and cloning mode. |
+| `--speed 1.0` | 0.5–2.0, pitch unchanged (ffmpeg `atempo`). |
+| `--pause 0.2` | Seconds of silence between internal chunks, 0–2. |
+| `-e, --emotion "..."` (`--control`) | Style hint, e.g. `"calm, soft tone"`. Switches that run to reference-only mode (VoxCPM2 control instructions require no transcript). |
+| `--cfg 2.0` | CFG guidance 0.1–10 (lower to ~1.5–1.6 if noisy). |
+| `--steps 10` | Diffusion steps 1–100. |
+| `--seed 42` | Whole number for reproducible takes, or `random` (default `42`). |
+| `--max-chars 90` | Max characters per synthesis chunk, 20–200. |
+
+### Cloning modes (automatic)
+
+- Voice has a transcript and no emotion/style hint → **Hi-Fi cloning** (`prompt_wav_path` + `prompt_text` + `reference_wav_path`), best similarity.
+- No transcript, or an emotion/style hint is set → **reference-only** (`reference_wav_path`), still clones the timbre. VoxCPM2 control instructions only work in this mode, so an emotion hint disables the transcript for that run.
+
+### Voice samples
+
+Saved voices live in `voices\<name>.wav` + optional `voices\<name>.txt` (transcript). You can add them in the web UI (below), or simply drop a WAV/audio file into `voices\` and pass `--voice <name>`; adding a matching `.txt` enables Hi-Fi mode. For a one-off voice, pass any audio file path directly with `--voice` / `--ref-audio` and optionally `--ref-text`.
+
+## Requirements & install
 
 | | |
 |---|---|
-| OS | Windows 10/11 (the `.bat` launchers are Windows-only; `server.py` itself is plain Python) |
+| OS | Windows 10/11 (`.bat` launchers are Windows-only; `clone.py` / `server.py` are plain Python and work elsewhere) |
 | GPU | NVIDIA GPU with **≥ 8 GB VRAM**, recent driver (tested on RTX 5070 Ti Laptop 12 GB) |
 | Python | **3.12** |
 | Disk | ~12 GB free (`.venv` ≈ 5.7 GB + model ≈ 5 GB) |
-| Browser | Recent Chrome / Edge / Firefox |
 | Internet | Needed only for the first install (packages + model download) |
-
-## Install (one time)
 
 ```bat
 git clone https://github.com/IsaacTalb/free-burmese-voice-clone.git
@@ -63,78 +142,20 @@ py -3.12 -m venv .venv
 
 </details>
 
-## Run
+## Optional web UI
+
+The original local web UI is still available for recording/uploading voices, previewing takes and using the live progress view.
 
 Double-click **`start-ui.bat`** (or `.\.venv\Scripts\python.exe server.py`) → opens `http://127.0.0.1:7860`.
 
-First launch loads the model (roughly 10–40 s; the pill in the top-right turns **Ready**). The page works immediately and disables **Generate** until the model is loaded.
+- Record 10–30 s of your voice or upload a file, enter a Name and the exact Transcript, then **Save voice** — stored in `voices\<name>.wav` + `.txt`.
+- Type Burmese text, adjust optional Speed / Pause / Emotion / Advanced controls, then **Generate speech**. Results are saved to `output\` and play in the built-in player.
+- First launch loads the model (roughly 10–40 s; the pill turns **Ready**).
+- The server binds to `127.0.0.1` only. `VOICE_CLONE_PORT` changes the port; `VOICE_CLONE_NO_BROWSER=1` stops it opening the browser.
 
-| Environment variable | Default | Purpose |
-|---|---|---|
-| `VOICE_CLONE_PORT` | `7860` | HTTP port |
-| `VOICE_CLONE_NO_BROWSER` | unset | Set to `1` to stop the server from opening the browser automatically |
+The UI and the CLI share the same voices, engine and generation modes.
 
-The server binds to `127.0.0.1` only (not reachable from your network).
-
-## Use
-
-1. **Voices** (left panel):
-   - **Record** 10–30 s of your voice (auto-stops at 30 s) **or Upload** an audio file.
-   - Enter a **Name** (e.g. `my-voice`) and the **Transcript** — the exact words you said, in Unicode Burmese.
-   - **Save voice**. It is stored in `voices\<name>.wav` + `.txt` and stays there for future sessions.
-   - Select a voice by clicking it. **▶ / ❚❚** previews it, **✕** deletes it (with confirmation).
-2. **Script** (right panel): type any new Burmese text → **Generate speech**.
-   - While generating, a progress card shows the current chunk, percent and elapsed time.
-   - **Voice options** (all optional — leave them alone for the defaults):
-     - **Speed** 0.5×–2× (tempo only, pitch unchanged; applied with ffmpeg `atempo`).
-     - **Pause between sentences** 0–2 s (silence inserted where long text is split into chunks; default 0.2 s).
-     - **Emotion / style**: free text or a preset chip (Happy, Calm, Sad, Excited, Serious, Whisper), passed to VoxCPM2 as a control instruction, e.g. `(cheerful, warm and happy tone)`. Leave empty for natural delivery.
-     - **Advanced**: CFG guidance, diffusion steps, seed (empty = random; set a number to reproduce a take), **Reset to defaults**.
-3. The result plays in a custom player (center **play/pause** button, seek bar, current/total time). **Download WAV** saves the 48 kHz file from `output\`.
-4. Errors and delete confirmations use a centered on-page dialog instead of browser pop-ups.
-
-Cloning mode is automatic:
-
-- Voice has a transcript and no emotion/style hint → **Hi-Fi cloning** (`prompt_wav_path` + `prompt_text` + `reference_wav_path`), best similarity.
-- No transcript, or an emotion/style hint is set → **reference-only** (`reference_wav_path`), still clones the timbre. VoxCPM2 control instructions only work in this mode, so setting one switches that take to reference-only cloning (the transcript is not used for that take).
-
-## CLI
-
-```powershell
-.\.venv\Scripts\python.exe clone.py --list-voices
-.\.venv\Scripts\python.exe clone.py "မင်္ဂလာပါ ခင်ဗျာ" --voice my-voice
-.\.venv\Scripts\python.exe clone.py --text-file script.txt --voice my-voice --out output\take1.wav
-```
-
-Useful flags: `--max-chars 90` (default), `--cfg 2.0` (lower to ~1.5–1.6 if noisy), `--steps 10`, `--seed 42`, `--reference-only`, `--ref-audio <file>` + `--ref-text "<transcript>"`.
-
-> The CLI uses Hi-Fi / reference-only modes only (no speed, pause or emotion controls); those are available in the web UI and HTTP API.
-
-## Project structure
-
-```
-free-burmese-voice-clone\
-├─ server.py            HTTP server + JSON API + background generation jobs
-├─ static\              UI: index.html, style.css, app.js (no build step)
-├─ audio_utils.py       ffmpeg decoding (m4a/webm/ogg/mp3/wav → 24 kHz mono wav) + atempo speed
-├─ text_utils.py        sentence-aware chunking + control-instruction helper
-├─ clone.py             CLI (same voices, same engine)
-├─ download_model.py    downloads openbmb/VoxCPM2 → models\VoxCPM2
-├─ setup.bat            one-time installer (.venv + packages + model)
-├─ start-ui.bat         start the local UI (opens the browser)
-├─ requirements.txt     pinned package versions (torch 2.9.1+cu128, voxcpm 2.0.3, ...)
-├─ docs\preview.png     UI screenshot
-├─ LICENSE              MIT (app code)
-├─ models\VoxCPM2\      model weights (~5 GB)        — NOT in git, fetched by download_model.py
-├─ voices\              saved voices: <name>.wav + <name>.txt — NOT in git (private)
-├─ output\              generated wav files           — NOT in git
-├─ logs\                optional local logs           — NOT in git
-└─ .venv\               Python 3.12 env               — NOT in git, created by setup.bat
-```
-
-> Your recordings in `voices\` (and `reference\`) are personal data and are git-ignored — never commit them.
-
-## HTTP API
+## HTTP API (optional)
 
 Base URL: `http://127.0.0.1:7860`
 
@@ -143,24 +164,41 @@ Base URL: `http://127.0.0.1:7860`
 - `POST /api/voices` `{name, transcript, audio: dataURL}` → save/overwrite a voice
 - `DELETE /api/voices/<name>` → delete a voice
 - `GET /api/voices/<name>/audio` → play the reference (supports HTTP Range)
-- `POST /api/generate` `{text, voice, speed?, pause?, control?, cfg_value?, inference_timesteps?, seed?, max_chars?}` → `202 {job_id, state, chunks}`; validation errors return `400 {error}`
-  - defaults: `speed=1.0` (0.5–2.0), `pause=0.2` s (0–2.0), `control=""` (emotion/style hint, max 200 chars), `cfg_value=2.0` (0.1–10.0), `inference_timesteps=10` (1–100), `seed` empty = random, `max_chars=90` (20–200)
+- `POST /api/generate` `{text, voice, speed?, pause?, control?, cfg_value?, inference_timesteps?, seed?, max_chars?}` → `202 {job_id, state, chunks}`
 - `GET /api/jobs/<job_id>` → `{id, state, phase, message, percent, chunks, chunks_done, chunk, chunk_audio, elapsed, error, result}`
-  - `state`: `queued` / `running` / `done` / `error`; `result` (when done): `{url, filename, duration, elapsed, chunks, mode, voice, sample_rate, options}`; `mode`: `hifi` / `reference` / `control`
-  - progress is streamed chunk-by-chunk from the model (percent updates continuously while each chunk is synthesized); poll every ~250 ms
-- `GET /api/audio/<file>` → generated WAV (supports HTTP Range requests, so audio players can seek)
+- `GET /api/audio/<file>` → generated WAV (supports HTTP Range)
 
-Quick example:
+Generated files keep their timestamped server names (`clone-YYYYMMDD-HHMMSS-xxxx.wav`). For video editing, use the CLI so outputs get project/clip names and a manifest.
 
-```powershell
-$job = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:7860/api/generate -ContentType "application/json; charset=utf-8" -Body (@{ text = "မင်္ဂလာပါ ခင်ဗျာ"; voice = "my-voice" } | ConvertTo-Json)
-do { Start-Sleep -Milliseconds 400; $s = Invoke-RestMethod "http://127.0.0.1:7860/api/jobs/$($job.job_id)" } while ($s.state -in "queued", "running")
-$s.result
+## Project structure
+
 ```
+free-burmese-voice-clone\
+├─ clone.py             CLI — single takes, named takes, batch scripts, manifest
+├─ clone.bat            CLI launcher (uses .venv)
+├─ engine.py            shared generation engine (chunking loop, controls, speed, WAV join)
+├─ server.py            optional HTTP server + JSON API + background generation jobs
+├─ static\              optional web UI: index.html, style.css, app.js (no build step)
+├─ audio_utils.py       ffmpeg decoding (m4a/webm/ogg/mp3/wav → 24 kHz mono wav) + atempo speed
+├─ text_utils.py        sentence-aware chunking + control-instruction helper
+├─ download_model.py    downloads openbmb/VoxCPM2 → models\VoxCPM2
+├─ setup.bat            one-time installer (.venv + packages + model)
+├─ start-ui.bat         start the optional local UI (opens the browser)
+├─ requirements.txt     pinned package versions (torch 2.9.1+cu128, voxcpm 2.0.3, ...)
+├─ docs\preview.png     UI screenshot
+├─ LICENSE              MIT (app code)
+├─ models\VoxCPM2\      model weights (~5 GB)        — NOT in git, fetched by download_model.py
+├─ voices\              saved voices: <name>.wav + <name>.txt — NOT in git (private)
+├─ output\              generated WAVs / project folders — NOT in git
+├─ logs\                optional local logs           — NOT in git
+└─ .venv\               Python 3.12 env               — NOT in git, created by setup.bat
+```
+
+> Your recordings in `voices\` (and `reference\`) are personal data and are git-ignored — never commit them.
 
 ## Stability tips (VoxCPM2)
 
-- Long text is split at sentence endings into **≤ 90 char** chunks and joined with 0.2 s pauses — the model is much more stable on short segments than on long paragraphs.
+- Long text is split at sentence endings into **≤ 90 char** chunks and joined with 0.2 s pauses — the model is much more stable on short segments than on long paragraphs. For video sync, shorter script lines give you more control; use `[label]`s.
 - Reference audio: clean, **5–30 s**, same mic you'll use; no music or room noise. Noisy reference → wrong timbre.
 - If output sounds buzzy/noisy, lower **CFG** to 1.5–1.6. If it ignores parts of the text, raise it toward 2.2–2.5.
 - Full transcript + audio (Hi-Fi) is the most faithful mode. Make sure the transcript matches the recording exactly.
@@ -171,19 +209,14 @@ $s.result
 
 ## Troubleshooting
 
-- **Pill stuck on “Loading model…”** — look at the console window; the first load reads the 5 GB checkpoint. If it shows **Model error**, hover the pill for the message (usually a missing/corrupt weight file → run `download_model.py` again).
-- **`No .venv found` when starting** — run `setup.bat` first.
+- **`No .venv found`** — run `setup.bat` first.
+- **Model loading fails** — `models\VoxCPM2` may be missing or corrupt; run `.\.venv\Scripts\python.exe download_model.py`.
+- **Existing files error** — pass `--overwrite`, or pick a new `-p` project / `-n` name / `--out-dir`.
 - **`CUDA out of memory`** — close other GPU apps; the model needs ~8 GB VRAM.
 - **`torch` installed without CUDA / no GPU found** — reinstall with the CUDA index: `.\.venv\Scripts\python.exe -m pip install --extra-index-url https://download.pytorch.org/whl/cu128 -r requirements.txt`.
-- **Microphone does not record** — allow microphone permission in the browser; `http://127.0.0.1` counts as secure in Chrome/Edge.
-- **Port 7860 busy** — set `VOICE_CLONE_PORT=7870` before starting (`set VOICE_CLONE_PORT=7870` then `start-ui.bat`).
-- **Garbled text** — make sure the text is Unicode Burmese (not Zawgyi) and the reference transcript matches the audio.
-
-## Roadmap
-
-- **Now (this repo):** local single-user app. Free, private, runs on your own GPU.
-- **Next:** public web app — static frontend on Cloudflare Pages, GPU inference on a serverless GPU host (e.g. Modal) with auth/rate limits, per-session voices, and no shared global voice folder.
-  - Note: Google Colab and Kaggle notebooks are **not** valid public backends — their terms forbid web-service/tunnel hosting and accounts can be banned. They are fine only for personal experiments.
+- **Garbled text** — make sure text and script files are Unicode Burmese (not Zawgyi) and saved as UTF-8; the reference transcript must match the audio.
+- **Microphone does not record (web UI)** — allow microphone permission in the browser; `http://127.0.0.1` counts as secure in Chrome/Edge.
+- **Port 7860 busy (web UI)** — set `VOICE_CLONE_PORT=7870` before starting.
 
 ## Credits & license
 
