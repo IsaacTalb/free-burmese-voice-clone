@@ -96,10 +96,30 @@ output\
 | `--speed 1.0` | 0.5–2.0, pitch unchanged (ffmpeg `atempo`). |
 | `--pause 0.2` | Seconds of silence between internal chunks, 0–2. |
 | `-e, --emotion "..."` (`--control`) | Style hint, e.g. `"calm, soft tone"`. Switches that run to reference-only mode (VoxCPM2 control instructions require no transcript). |
+| `--preset NAME` | Choose one of 27 named delivery styles. Use instead of a custom `--emotion` hint. |
+| `--list-presets` | List all preset IDs without loading VoxCPM2. |
 | `--cfg 2.0` | CFG guidance 0.1–10 (lower to ~1.5–1.6 if noisy). |
 | `--steps 10` | Diffusion steps 1–100. |
 | `--seed 42` | Whole number for reproducible takes, or `random` (default `42`). |
 | `--max-chars 90` | Max characters per synthesis chunk, 20–200. |
+
+### Expressive speech presets
+
+Choose a preset in the local UI, or use the same named preset in the CLI:
+
+```powershell
+.\clone.bat --list-presets
+.\clone.bat "မင်္ဂလာပါ ခင်ဗျာ" --voice my-voice --preset podcast
+.\clone.bat "မင်းဘာလုပ်နေတာလဲ။" --voice my-voice --preset angry -p scene1 -n reaction
+.\clone.bat -s script.txt --voice my-voice --preset storyteller -p ep1
+```
+
+- **Narration:** natural, calm, podcast, storyteller, documentary, news, explainer, cinematic.
+- **Emotion:** happy, excited, sad, heartbroken, angry, aggressive, furious, fearful, surprised.
+- **Character and comedy:** suspense, playful, sarcastic, deadpan, villain.
+- **Vocal delivery:** whisper, shout, laughing, crying, breathless.
+
+These are model control hints; the same saved voice and model are used. Laughing, crying, shouting and other nonverbal delivery are best-effort and may not sound as intended. A preset is not a separate sound effect or engine. Select Natural / Hi-Fi (or clear the hint) for the closest reference likeness. All speed/pause/seed settings remain independent. Existing `--emotion "custom hint"` and batch scripts remain compatible. Each batch manifest records the selected preset and actual hint.
 
 ### Cloning modes (automatic)
 
@@ -149,7 +169,7 @@ The original local web UI is still available for recording/uploading voices, pre
 Double-click **`start-ui.bat`** (or `.\.venv\Scripts\python.exe server.py`) → opens `http://127.0.0.1:7860`.
 
 - Record 10–30 s of your voice or upload a file, enter a Name and the exact Transcript, then **Save voice** — stored in `voices\<name>.wav` + `.txt`.
-- Type Burmese text, adjust optional Speed / Pause / Emotion / Advanced controls, then **Generate speech**. Results are saved to `output\` and play in the built-in player.
+- Type Burmese text, adjust optional Speed / Pause / one of 27 grouped emotion presets / custom hint / Advanced controls, then **Generate speech**. Results are saved to `output\` and play in the built-in player.
 - First launch loads the model (roughly 10–40 s; the pill turns **Ready**).
 - The server binds to `127.0.0.1` only. `VOICE_CLONE_PORT` changes the port; `VOICE_CLONE_NO_BROWSER=1` stops it opening the browser.
 
@@ -160,11 +180,12 @@ The UI and the CLI share the same voices, engine and generation modes.
 Base URL: `http://127.0.0.1:7860`
 
 - `GET /api/status` → `{ready, loading, error, ...}`
+- `GET /api/presets` → `{presets: [{id, group, label, control}]}`; use a named preset for generation.
 - `GET /api/voices` → `{voices: [{name, duration, has_transcript}]}`
 - `POST /api/voices` `{name, transcript, audio: dataURL}` → save/overwrite a voice
 - `DELETE /api/voices/<name>` → delete a voice
 - `GET /api/voices/<name>/audio` → play the reference (supports HTTP Range)
-- `POST /api/generate` `{text, voice, speed?, pause?, control?, cfg_value?, inference_timesteps?, seed?, max_chars?}` → `202 {job_id, state, chunks}`
+- `POST /api/generate` `{text, voice, speed?, pause?, preset?, control?, cfg_value?, inference_timesteps?, seed?, max_chars?}` → `202 {job_id, state, chunks}`
 - `GET /api/jobs/<job_id>` → `{id, state, phase, message, percent, chunks, chunks_done, chunk, chunk_audio, elapsed, error, result}`
 - `GET /api/audio/<file>` → generated WAV (supports HTTP Range)
 
@@ -181,6 +202,7 @@ free-burmese-voice-clone\
 ├─ static\              optional web UI: index.html, style.css, app.js (no build step)
 ├─ audio_utils.py       ffmpeg decoding (m4a/webm/ogg/mp3/wav → 24 kHz mono wav) + atempo speed
 ├─ text_utils.py        sentence-aware chunking + control-instruction helper
+├─ voice_presets.py     shared named presets for CLI and web UI
 ├─ download_model.py    downloads openbmb/VoxCPM2 → models\VoxCPM2
 ├─ setup.bat            one-time installer (.venv + packages + model)
 ├─ start-ui.bat         start the optional local UI (opens the browser)
@@ -224,3 +246,8 @@ free-burmese-voice-clone\
 - **This app's code:** MIT — see [LICENSE](LICENSE).
 
 **Ethics:** clone your own voice, or voices you have permission to clone. Label AI-generated speech where it could be mistaken for a real recording. Voice recordings are personal data — keep `voices\` out of git and out of public folders.
+
+
+### Offline verification
+
+Run `python -m unittest discover -s tests -v` and `node --check static/app.js`. These tests check preset resolution, natural/Hi-Fi mode, old custom hints, CLI dry runs and API response without loading any model or private voice samples. Real emotions and voice likeness should be auditioned on your own local GPU.

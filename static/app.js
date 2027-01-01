@@ -126,8 +126,47 @@
   function syncChips() {
     const cur = $("emotion").value.trim();
     document.querySelectorAll("#emotion-chips .chip").forEach((chip) => {
-      chip.classList.toggle("active", cur !== "" && chip.dataset.value === cur);
+      const active = chip.dataset.value === cur;
+      chip.classList.toggle("active", active);
+      chip.setAttribute("aria-pressed", String(active));
     });
+  }
+
+  async function loadPresets() {
+    const container = $("emotion-chips");
+    try {
+      const data = await api("/api/presets");
+      const groups = new Map();
+      container.replaceChildren();
+      for (const preset of data.presets) {
+        if (!groups.has(preset.group)) {
+          const section = document.createElement("div");
+          section.className = "preset-group";
+          const title = document.createElement("p");
+          title.className = "preset-group-title";
+          title.textContent = preset.group;
+          const chips = document.createElement("div");
+          chips.className = "chips";
+          chips.setAttribute("role", "group");
+          chips.setAttribute("aria-label", preset.group);
+          section.append(title, chips);
+          container.append(section);
+          groups.set(preset.group, chips);
+        }
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip";
+        chip.textContent = preset.label;
+        chip.dataset.value = preset.control;
+        chip.dataset.preset = preset.id;
+        chip.title = preset.control || "Transcript-assisted Hi-Fi when a reference transcript is available";
+        chip.setAttribute("aria-pressed", "false");
+        groups.get(preset.group).append(chip);
+      }
+      syncChips();
+    } catch (_) {
+      container.textContent = "Presets unavailable. Type a custom emotion hint above instead.";
+    }
   }
 
   function syncOptions() {
@@ -157,6 +196,12 @@
       inference_timesteps: parseInt($("steps").value, 10),
       control: $("emotion").value.trim(),
     };
+    const selected = Array.from(document.querySelectorAll("#emotion-chips .chip"))
+      .find((chip) => chip.dataset.value === opts.control);
+    if (selected) {
+      opts.preset = selected.dataset.preset;
+      delete opts.control;
+    }
     const seedRaw = $("seed").value.trim();
     if (seedRaw !== "") {
       if (!/^-?\d+$/.test(seedRaw)) throw new Error("Seed must be a whole number — or leave it empty for a random seed.");
@@ -714,6 +759,7 @@
   // ------------------------------------------------------------ init
   syncOptions();
   syncGenerate();
+  loadPresets();
   loadVoices().catch((e) => {
     $("voices-empty").textContent = "Could not load voices: " + e.message;
     $("voices-empty").classList.remove("hidden");

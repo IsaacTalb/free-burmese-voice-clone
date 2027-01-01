@@ -7,11 +7,12 @@ Then open http://127.0.0.1:7860
 
 Endpoints:
   GET    /api/status
+  GET    /api/presets         named delivery presets
   GET    /api/voices
   POST   /api/voices            {name, transcript, audio: dataURL}
   DELETE /api/voices/<name>
   GET    /api/voices/<name>/audio
-  POST   /api/generate          {text, voice, speed?, pause?, control?, cfg_value?,
+  POST   /api/generate          {text, voice, speed?, pause?, preset?, control?, cfg_value?,
                                  inference_timesteps?, seed?, max_chars?} -> {job_id}
   GET    /api/jobs/<job_id>     progress / result of a generation job
   GET    /api/audio/<file>
@@ -30,6 +31,7 @@ import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from voice_presets import CONTROL_MAX, PRESETS, resolve_control
 from urllib.parse import unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
@@ -46,7 +48,6 @@ _state_lock = threading.Lock()
 _gpu_lock = threading.Lock()
 
 TEXT_MAX = 10000
-CONTROL_MAX = 200
 JOB_KEEP_SECONDS = 3600
 JOB_MAX = 200
 
@@ -202,7 +203,8 @@ def _opt_int(payload: dict, key: str, default: int, lo: int, hi: int, label: str
 
 
 def parse_generation_options(payload: dict) -> dict:
-    control = str(payload.get("control") or payload.get("emotion") or "")
+    preset = payload.get("preset")
+    control = resolve_control(preset, str(payload.get("control") or payload.get("emotion") or ""))
     control = re.sub(r"[()\r\n]+", " ", control)
     control = re.sub(r"\s+", " ", control).strip()
     if len(control) > CONTROL_MAX:
@@ -223,6 +225,7 @@ def parse_generation_options(payload: dict) -> dict:
         "speed": _opt_float(payload, "speed", 1.0, 0.5, 2.0, "Speed"),
         "pause": _opt_float(payload, "pause", 0.2, 0.0, 2.0, "Pause between sentences"),
         "control": control,
+        "preset": preset or None,
         "cfg_value": _opt_float(payload, "cfg_value", 2.0, 0.1, 10.0, "CFG guidance"),
         "inference_timesteps": _opt_int(payload, "inference_timesteps", 10, 1, 100, "Diffusion steps"),
         "max_chars": _opt_int(payload, "max_chars", 90, 20, 200, "Max characters per chunk"),
@@ -366,6 +369,7 @@ def _run_generate_job(job_id: str, spec: dict) -> None:
                 "speed": opts["speed"],
                 "pause": opts["pause"],
                 "control": opts["control"],
+                "preset": opts["preset"],
                 "cfg_value": opts["cfg_value"],
                 "inference_timesteps": opts["inference_timesteps"],
                 "seed": opts["seed"],
@@ -504,6 +508,9 @@ class Handler(BaseHTTPRequestHandler):
                         "device": "cuda",
                     }
                 self._json(payload)
+                return
+            if path == "/api/presets":
+                self._json({"presets": list(PRESETS)})
                 return
             if path == "/api/voices":
                 self._json({"voices": list_voices_info()})

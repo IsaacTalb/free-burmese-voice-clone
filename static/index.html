@@ -97,17 +97,13 @@
               </div>
               <input id="emotion" type="text" maxlength="200" autocomplete="off" spellcheck="false"
                      placeholder="e.g. calm, warm and gentle — leave empty for natural delivery" />
-              <div class="chips" id="emotion-chips" role="group" aria-label="Style presets">
-                <button type="button" class="chip" data-value="cheerful, warm and happy tone">😊 Happy</button>
-                <button type="button" class="chip" data-value="calm, soft and gentle tone">😌 Calm</button>
-                <button type="button" class="chip" data-value="sad and emotional, speaking slowly">😢 Sad</button>
-                <button type="button" class="chip" data-value="excited and energetic, speaking a bit faster">🤩 Excited</button>
-                <button type="button" class="chip" data-value="serious and confident, news-anchor tone">😐 Serious</button>
-                <button type="button" class="chip" data-value="whispering softly">🤫 Whisper</button>
+              <div class="preset-groups" id="emotion-chips" aria-label="Style presets">
+                <p class="option-help" id="preset-loading" role="status">Loading voice presets…</p>
               </div>
               <p class="option-help">
                 Optional hint for VoxCPM2. When set, it uses control mode (reference-only cloning, transcript not used);
-                leave empty for hi-fi cloning.
+                choose Natural / Hi-Fi or clear the hint to preserve transcript-assisted voice similarity.
+                Vocal delivery options are model hints, not guaranteed sound effects.
               </p>
             </div>
 

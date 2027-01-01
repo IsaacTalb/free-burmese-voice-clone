@@ -46,6 +46,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from voice_presets import CONTROL_MAX, PRESETS, PRESET_IDS, resolve_control
 
 ROOT = Path(__file__).resolve().parent
 MODEL_DIR = ROOT / "models" / "VoxCPM2"
@@ -53,7 +54,6 @@ VOICES_DIR = ROOT / "voices"
 OUT_DIR = ROOT / "output"
 MANIFEST = "manifest.json"
 
-CONTROL_MAX = 200
 TEXT_MAX = 10000
 MODE_LABELS = {"hifi": "hi-fi", "control": "control", "reference": "reference"}
 
@@ -270,6 +270,8 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--pause", type=float, default=0.2, help="Silence between chunks in seconds, 0-2 (default 0.2).")
     gen.add_argument("-e", "--emotion", "--control", dest="control", default="",
                      help="Emotion / style hint, e.g. 'calm, soft tone' (switches to reference-only mode).")
+    gen.add_argument("--preset", choices=PRESET_IDS, help="Named speech delivery preset; use --list-presets to see options.")
+    gen.add_argument("--list-presets", action="store_true", help="List delivery presets without loading the model.")
     gen.add_argument("--cfg", type=float, default=2.0, help="CFG guidance 0.1-10 (default 2.0; 1.5-1.6 if noisy).")
     gen.add_argument("--steps", type=int, default=10, help="Diffusion steps 1-100 (default 10).")
     gen.add_argument("--seed", default="42", help="Whole number for reproducible takes, or 'random' (default 42).")
@@ -289,7 +291,11 @@ def read_options(args: argparse.Namespace, ap: argparse.ArgumentParser) -> dict:
     _check(ap, "--steps", args.steps, 1, 100)
     _check(ap, "--max-chars", args.max_chars, 20, 200)
 
-    control = re.sub(r"[()\r\n]+", " ", args.control or "")
+    try:
+        control = resolve_control(args.preset, args.control or "")
+    except ValueError as exc:
+        ap.error(str(exc))
+    control = re.sub(r"[()\r\n]+", " ", control)
     control = re.sub(r"\s+", " ", control).strip()
     if len(control) > CONTROL_MAX:
         ap.error(f"--emotion is too long (max {CONTROL_MAX} characters).")
@@ -307,6 +313,7 @@ def read_options(args: argparse.Namespace, ap: argparse.ArgumentParser) -> dict:
         "speed": args.speed,
         "pause": args.pause,
         "control": control,
+        "preset": args.preset,
         "cfg": args.cfg,
         "steps": args.steps,
         "seed": seed,
@@ -342,6 +349,11 @@ def main(argv=None) -> int:
         pass
     ap = build_parser()
     args = ap.parse_args(argv)
+
+    if args.list_presets:
+        for row in PRESETS:
+            print(f"{row['id']:<15} {row['group']}: {row['label']}")
+        return 0
 
     if args.list_voices:
         print_voices()
@@ -407,6 +419,8 @@ def main(argv=None) -> int:
     # ---- dry run -----------------------------------------------------------
     if args.dry_run:
         print("Dry run — nothing generated.")
+        print(f"Delivery: {opts['preset'] or ('custom' if opts['control'] else 'natural')}")
+        if opts["control"]: print(f"  Hint: {opts['control']}")
         if batch:
             from engine import synthesis_mode
 
@@ -529,6 +543,7 @@ def main(argv=None) -> int:
             "speed": opts["speed"],
             "pause": opts["pause"],
             "control": opts["control"],
+            "preset": opts["preset"],
             "cfg_value": opts["cfg"],
             "inference_timesteps": opts["steps"],
             "seed": opts["seed"],
